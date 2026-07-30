@@ -1,0 +1,57 @@
+version: "3.8"
+
+services:
+  # Backend Django
+  backend:
+    build:
+      context: ./backend/edteti_project
+      dockerfile: Dockerfile
+    container_name: edteti-backend
+    volumes:
+      - ./backend/edteti_project:/app
+      - backend_media:/app/media
+      - backend_static:/app/staticfiles
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=True
+      - DJANGO_SETTINGS_MODULE=edteti_project.settings
+      - PYTHONUNBUFFERED=1
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py collectstatic --noinput &&
+             python manage.py runserver 0.0.0.0:8000"
+    networks:
+      - edteti-network
+    restart: unless-stopped
+
+  # Frontend Vue.js
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: edteti-frontend
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+    ports:
+      - "8080:8080"
+    environment:
+      - NODE_ENV=development
+      - VUE_APP_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    command: >
+      sh -c "npm install &&
+             npm run serve"
+    networks:
+      - edteti-network
+    restart: unless-stopped
+
+networks:
+  edteti-network:
+    driver: bridge
+
+volumes:
+  backend_media:
+  backend_static:

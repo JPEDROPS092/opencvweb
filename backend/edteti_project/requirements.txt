@@ -1,0 +1,15 @@
+# Requirements para OpenCV Web Backend
+Django>=4.2,<5.0
+djangorestframework>=3.14.0
+django-cors-headers>=4.3.0
+Pillow>=10.0.0
+opencv-python-headless>=4.8.0
+numpy>=1.24.0
+scikit-image>=0.21.0
+rembg>=2.0.50
+onnxruntime>=1.16.0
+ultralytics>=8.0.0  # YOLOv8 para detecção de objetos
+face-recognition>=1.3.0  # Opcional, requer cmake
+pyzbar>=0.1.9  # Para leitura de QR Code e barcode
+exifread>=3.0.0  # Para metadados EXIF
+easyocr>=1.7.0  # OCR multilíngue

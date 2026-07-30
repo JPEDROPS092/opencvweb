@@ -1,0 +1,11 @@
+# .dockerignore para Frontend
+node_modules/
+npm-debug.log
+yarn-error.log
+dist/
+build/
+.DS_Store
+*.log
+coverage/
+.env.local
+.env.*.local
