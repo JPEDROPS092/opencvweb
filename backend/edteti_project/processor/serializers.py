@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import ProcessedFile, ROI, VideoSegment
+from .models import ProcessedFile, ROI, VideoSegment, ProcessingTask
 from django.conf import settings
 
 
@@ -59,4 +59,22 @@ class ProcessedFileSerializer(serializers.ModelSerializer):
             if request is not None:
                 return request.build_absolute_uri(obj.processed_file.url)
             return obj.processed_file.url
+        return None
+
+
+class ProcessingTaskSerializer(serializers.ModelSerializer):
+    result_file_url = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = ProcessingTask
+        fields = ['id', 'processed_file', 'module', 'parameters', 'status', 
+                  'result_file', 'result_file_url', 'error_message', 
+                  'created_at', 'completed_at']
+    
+    def get_result_file_url(self, obj):
+        if obj.result_file and hasattr(obj.result_file, 'url'):
+            request = self.context.get('request')
+            if request is not None:
+                return request.build_absolute_uri(obj.result_file.url)
+            return obj.result_file.url
         return None

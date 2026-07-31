@@ -3,8 +3,17 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
-from .models import ProcessedFile, ROI, VideoSegment
-from .serializers import ProcessedFileSerializer, ROISerializer, VideoSegmentSerializer
+from .models import ProcessedFile, ROI, VideoSegment, ProcessingTask
+from .serializers import ProcessedFileSerializer, ROISerializer, VideoSegmentSerializer, ProcessingTaskSerializer
+from .modules import (
+    BackgroundRemovalModule,
+    WatermarkRemovalModule,
+    OCRPreprocessingModule,
+    ArtisticFiltersModule,
+    VideoProcessingModule,
+    DataExtractionModule,
+    ImageEditingModule
+)
 import cv2
 import numpy as np
 from PIL import Image
@@ -330,3 +339,386 @@ def create_video_segment(request, pk):
     
     serializer = VideoSegmentSerializer(segment)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+# ============================================
+# Novos endpoints para os módulos avançados
+# ============================================
+
+@api_view(['POST'])
+def process_background_removal(request, pk):
+    """Remove fundo da imagem"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'Background removal only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    # Cria task de processamento
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='background_removal',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = BackgroundRemovalModule()
+        
+        # Extrai parâmetros
+        method = request.data.get('method', 'auto')
+        bg_color = request.data.get('background_color')
+        bg_image_path = request.data.get('background_image')
+        refine_edges = request.data.get('refine_edges', True)
+        sensitivity = float(request.data.get('sensitivity', 0.5))
+        
+        background_color = None
+        if bg_color:
+            background_color = tuple(map(int, bg_color.split(',')))
+        
+        # Processa imagem
+        result = module.remove_background(
+            processed_file.original_file.path,
+            method=method,
+            background_color=background_color,
+            background_image=bg_image_path,
+            refine_edges=refine_edges,
+            sensitivity=sensitivity
+        )
+        
+        # Salva resultado
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'bg_removed_{processed_file.id}.png')
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        cv2.imwrite(output_path, result)
+        
+        with open(output_path, 'rb') as f:
+            task.result_file.save(f'bg_removed_{processed_file.id}.png', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def process_watermark_removal(request, pk):
+    """Remove marca d'água da imagem"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'Watermark removal only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='watermark_removal',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = WatermarkRemovalModule()
+        
+        bbox = request.data.get('bbox')
+        method = request.data.get('method', 'telea')
+        radius = int(request.data.get('radius', 3))
+        
+        bbox_list = None
+        if bbox:
+            bbox_list = list(map(int, bbox.split(',')))
+        
+        result = module.remove_watermark(
+            processed_file.original_file.path,
+            bbox=bbox_list,
+            method=method,
+            radius=radius
+        )
+        
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'watermark_removed_{processed_file.id}.jpg')
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        cv2.imwrite(output_path, result)
+        
+        with open(output_path, 'rb') as f:
+            task.result_file.save(f'watermark_removed_{processed_file.id}.jpg', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def process_ocr_preprocessing(request, pk):
+    """Pré-processa imagem para OCR"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'OCR preprocessing only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='ocr_preprocessing',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = OCRPreprocessingModule()
+        
+        mode = request.data.get('mode', 'document')
+        deskew = request.data.get('deskew', True)
+        denoise = request.data.get('denoise', True)
+        enhance_contrast = request.data.get('enhance_contrast', True)
+        
+        result = module.preprocess_for_ocr(
+            processed_file.original_file.path,
+            mode=mode,
+            deskew=deskew,
+            denoise=denoise,
+            enhance_contrast=enhance_contrast
+        )
+        
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'ocr_processed_{processed_file.id}.jpg')
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        cv2.imwrite(output_path, result)
+        
+        with open(output_path, 'rb') as f:
+            task.result_file.save(f'ocr_processed_{processed_file.id}.jpg', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def process_artistic_filter(request, pk):
+    """Aplica filtro artístico"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'Artistic filters only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='artistic_filters',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = ArtisticFiltersModule()
+        
+        filter_name = request.data.get('filter', 'cartoon')
+        
+        result = module.apply_filter(processed_file.original_file.path, filter_name)
+        
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'artistic_{processed_file.id}_{filter_name}.jpg')
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        cv2.imwrite(output_path, result)
+        
+        with open(output_path, 'rb') as f:
+            task.result_file.save(f'artistic_{processed_file.id}_{filter_name}.jpg', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def process_video_stabilization(request, pk):
+    """Estabiliza vídeo"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'video':
+        return Response({'error': 'Video stabilization only supported for videos'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='video_processing',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = VideoProcessingModule()
+        
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'stabilized_{processed_file.id}.mp4')
+        result = module.stabilize_video(processed_file.original_file.path, output_path)
+        
+        with open(result, 'rb') as f:
+            task.result_file.save(f'stabilized_{processed_file.id}.mp4', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def extract_data(request, pk):
+    """Extrai dados da imagem (OCR, faces, QR code, etc.)"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'Data extraction only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    extraction_type = request.data.get('type', 'ocr')
+    
+    try:
+        module = DataExtractionModule()
+        
+        if extraction_type == 'ocr':
+            languages = request.data.get('languages', ['en', 'pt'])
+            result = module.extract_text_ocr(processed_file.original_file.path, languages=languages)
+            return Response({'text': result})
+        
+        elif extraction_type == 'faces':
+            result = module.detect_faces(processed_file.original_file.path)
+            return Response({'faces': result})
+        
+        elif extraction_type == 'qr_code':
+            result = module.read_qr_code(processed_file.original_file.path)
+            return Response({'qr_codes': result})
+        
+        elif extraction_type == 'barcode':
+            result = module.read_barcode(processed_file.original_file.path)
+            return Response({'barcodes': result})
+        
+        elif extraction_type == 'exif':
+            result = module.extract_exif_metadata(processed_file.original_file.path)
+            return Response({'metadata': result})
+        
+        elif extraction_type == 'quality':
+            result = module.analyze_image_quality(processed_file.original_file.path)
+            return Response({'quality': result})
+        
+        else:
+            return Response({'error': f'Extraction type {extraction_type} not supported'}, 
+                          status=status.HTTP_400_BAD_REQUEST)
+    
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+def process_image_editing(request, pk):
+    """Aplica edição avançada na imagem"""
+    processed_file = get_object_or_404(ProcessedFile, pk=pk)
+    
+    if processed_file.file_type != 'image':
+        return Response({'error': 'Image editing only supported for images'}, 
+                      status=status.HTTP_400_BAD_REQUEST)
+    
+    task = ProcessingTask.objects.create(
+        processed_file=processed_file,
+        module='image_editing',
+        parameters=request.data,
+        status='processing'
+    )
+    
+    try:
+        module = ImageEditingModule()
+        edit_type = request.data.get('edit_type', 'adjust')
+        
+        if edit_type == 'crop_rotate':
+            angle = float(request.data.get('angle', 0))
+            crop_box = request.data.get('crop_box')
+            if crop_box:
+                crop_box = list(map(int, crop_box.split(',')))
+            result = module.crop_and_rotate(processed_file.original_file.path, angle, crop_box)
+        
+        elif edit_type == 'brightness_contrast':
+            brightness = int(request.data.get('brightness', 0))
+            contrast = int(request.data.get('contrast', 0))
+            result = module.adjust_brightness_contrast(processed_file.original_file.path, brightness, contrast)
+        
+        elif edit_type == 'hsv':
+            hue = int(request.data.get('hue', 0))
+            saturation = int(request.data.get('saturation', 0))
+            value = int(request.data.get('value', 0))
+            result = module.adjust_hsv(processed_file.original_file.path, hue, saturation, value)
+        
+        elif edit_type == 'red_eye':
+            result = module.red_eye_correction(processed_file.original_file.path)
+        
+        else:
+            return Response({'error': f'Edit type {edit_type} not supported'}, 
+                          status=status.HTTP_400_BAD_REQUEST)
+        
+        output_path = os.path.join(settings.MEDIA_ROOT, 'results', f'edited_{processed_file.id}.jpg')
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        cv2.imwrite(output_path, result)
+        
+        with open(output_path, 'rb') as f:
+            task.result_file.save(f'edited_{processed_file.id}.jpg', File(f), save=True)
+        
+        task.status = 'completed'
+        task.completed_at = timezone.now()
+        task.save()
+        
+        serializer = ProcessingTaskSerializer(task)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    except Exception as e:
+        task.status = 'failed'
+        task.error_message = str(e)
+        task.save()
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+def task_list(request, pk=None):
+    """Lista tarefas de processamento"""
+    if pk:
+        task = get_object_or_404(ProcessingTask, pk=pk)
+        serializer = ProcessingTaskSerializer(task, context={'request': request})
+    else:
+        tasks = ProcessingTask.objects.all().order_by('-created_at')
+        serializer = ProcessingTaskSerializer(tasks, many=True, context={'request': request})
+    return Response(serializer.data)
