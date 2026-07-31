@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  opencv-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opencv-web-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/edteti_project/media:/app/media
+      - ./backend/edteti_project/staticfiles:/app/staticfiles
+    environment:
+      - DEBUG=True
+      - DJANGO_SETTINGS_MODULE=edteti_project.settings
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    # GPU support (optional - uncomment if using NVIDIA GPU)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Optional: Redis for task queue (future Celery integration)
+  redis:
+    image: redis:7-alpine
+    container_name: opencv-web-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  redis_data:
