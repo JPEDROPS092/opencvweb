@@ -67,17 +67,17 @@ class BackgroundRemovalModule:
         
         # Escolhe método
         if method == 'auto':
-            if self.rem bg_available:
+            if self.rembg_available:
                 method = 'rembg'
-            elif self.medipipe_available:
+            elif self.mediapipe_available:
                 method = 'mediapipe'
             else:
                 method = 'grabcut'
         
         # Aplica método de remoção
-        if method == 'rembg' and self.rem bg_available:
+        if method == 'rembg' and self.rembg_available:
             mask = self._remove_with_rembg(image_path)
-        elif method == 'mediapipe' and self.medipipe_available:
+        elif method == 'mediapipe' and self.mediapipe_available:
             mask = self._remove_with_mediapipe(img, sensitivity)
         else:
             mask = self._remove_with_grabcut(img, sensitivity)

@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.reverse import reverse
 from .models import ProcessedFile, ROI, VideoSegment, ProcessingTask
 from .serializers import ProcessedFileSerializer, ROISerializer, VideoSegmentSerializer, ProcessingTaskSerializer
+from .validators import validate_file_content, sanitize_filename
 from .modules import (
     BackgroundRemovalModule,
     WatermarkRemovalModule,
@@ -21,7 +22,53 @@ import os
 from django.conf import settings
 import tempfile
 from django.core.files import File
+from django.core.exceptions import ValidationError
 import json
+
+@api_view(['GET'])
+def health_check(request):
+    """Health check endpoint for monitoring"""
+    health_status = {
+        'status': 'healthy',
+        'database': 'unknown',
+        'redis': 'unknown',
+        'celery': 'unknown',
+    }
+    
+    # Check database connection
+    try:
+        from django.db import connection
+        connection.ensure_connection()
+        health_status['database'] = 'connected'
+    except Exception as e:
+        health_status['database'] = f'error: {str(e)}'
+        health_status['status'] = 'unhealthy'
+    
+    # Check Redis connection
+    try:
+        from django.core.cache import cache
+        cache.set('health_check', 'ok', 10)
+        if cache.get('health_check') == 'ok':
+            health_status['redis'] = 'connected'
+        else:
+            health_status['redis'] = 'error: cache test failed'
+    except Exception as e:
+        health_status['redis'] = f'error: {str(e)}'
+    
+    # Check Celery (if available)
+    try:
+        from edteti_project.celery import app as celery_app
+        inspector = celery_app.control.inspect()
+        stats = inspector.stats()
+        if stats:
+            health_status['celery'] = f'workers: {len(stats)}'
+        else:
+            health_status['celery'] = 'no workers'
+    except Exception as e:
+        health_status['celery'] = f'error: {str(e)}'
+    
+    status_code = status.HTTP_200_OK if health_status['status'] == 'healthy' else status.HTTP_503_SERVICE_UNAVAILABLE
+    return Response(health_status, status=status_code)
 
 @api_view(['GET'])
 def api_root(request, format=None):
@@ -75,20 +122,60 @@ def load_yolo_model():
 
 @api_view(['POST'])
 def upload_file(request):
+    """
+    Upload a file (image or video) with validation.
+    """
     file_obj = request.FILES.get('file')
     file_type = request.data.get('file_type')
     
     if not file_obj or not file_type:
-        return Response({'error': 'File and file type are required'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {'error': 'File and file type are required'}, 
+            status=status.HTTP_400_BAD_REQUEST
+        )
     
-    processed_file = ProcessedFile(
-        original_file=file_obj,
-        file_type=file_type
-    )
-    processed_file.save()
+    # Validate file type
+    if file_type not in ['image', 'video']:
+        return Response(
+            {'error': 'file_type must be either "image" or "video"'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
     
-    serializer = ProcessedFileSerializer(processed_file, context={'request': request})
-    return Response(serializer.data, status=status.HTTP_201_CREATED)
+    # Validate file content
+    try:
+        validate_file_content(file_obj, file_type)
+    except ValidationError as e:
+        return Response(
+            {'error': str(e.message)},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    except Exception as e:
+        return Response(
+            {'error': f'Validation error: {str(e)}'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    # Create processed file instance
+    try:
+        processed_file = ProcessedFile(
+            original_file=file_obj,
+            file_type=file_type
+        )
+        
+        # Add user tracking if authenticated
+        if request.user.is_authenticated:
+            processed_file.user = request.user
+        
+        processed_file.save()
+        
+        serializer = ProcessedFileSerializer(processed_file, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        
+    except Exception as e:
+        return Response(
+            {'error': f'Failed to save file: {str(e)}'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
 
 @api_view(['GET'])
 def file_list(request):

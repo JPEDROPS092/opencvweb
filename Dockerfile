@@ -25,28 +25,20 @@ RUN apt-get update && apt-get install -y \
 # Copy requirements first for better caching
 COPY backend/edteti_project/requirements.txt .
 
-# Install Python dependencies
+# Install Python dependencies (all packages now in requirements.txt)
 RUN pip install --no-cache-dir -r requirements.txt
-
-# Install additional ML/AI packages for advanced modules
-RUN pip install --no-cache-dir \
-    rembg \
-    mediapipe \
-    easyocr \
-    face_recognition \
-    ultralytics
 
 # Copy the rest of the application
 COPY backend/edteti_project/ .
 
 # Create necessary directories
-RUN mkdir -p media/uploads media/processed media/rois media/segments media/results staticfiles
+RUN mkdir -p media/uploads media/processed media/rois media/segments media/results staticfiles logs
 
-# Collect static files
-RUN python manage.py collectstatic --noinput
+# Make scripts executable
+RUN chmod +x scripts/run_migrations.sh || true
 
 # Expose port
 EXPOSE 8000
 
-# Run migrations and start server
-CMD ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+# Default command (can be overridden in docker-compose)
+CMD ["gunicorn", "edteti_project.wsgi:application", "-c", "gunicorn.conf.py"]

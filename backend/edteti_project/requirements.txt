@@ -1,0 +1,50 @@
+# Core Django packages
+Django==4.2.11
+djangorestframework==3.15.1
+django-cors-headers==4.3.1
+python-decouple==3.8
+
+# Database
+psycopg2-binary==2.9.9
+dj-database-url==2.1.0
+
+# WSGI Server
+gunicorn==21.2.0
+
+# Authentication & Security
+djangorestframework-simplejwt==5.3.1
+django-ratelimit==4.1.0
+
+# Caching
+django-redis==5.4.0
+redis==5.0.3
+
+# Async Tasks
+celery==5.3.6
+
+# OpenCV and Computer Vision
+opencv-python==4.9.0.80
+opencv-contrib-python==4.9.0.80
+numpy==1.26.4
+Pillow==10.3.0
+
+# Machine Learning & AI packages
+rembg==2.0.56
+mediapipe==0.10.11
+easyocr==1.7.1
+face-recognition==1.3.0
+ultralytics==8.2.4
+
+# Image Processing
+scikit-image==0.23.2
+scipy==1.13.0
+
+# Monitoring & Logging
+sentry-sdk==1.45.0
+python-json-logger==2.0.7
+
+# Documentation
+drf-spectacular==0.27.2
+
+# Utilities
+python-magic==0.4.27
